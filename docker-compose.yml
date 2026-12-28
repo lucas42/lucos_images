@@ -12,8 +12,10 @@ services:
       - SYSTEM
       - PORT
       - APP_ORIGIN
-    mem_limit: 256m
-    memswap_limit: 256m
+      - CLIENT_KEYS
+      - GOMEMLIMIT=400MiB
+    mem_limit: 512m
+    memswap_limit: 512m
     restart: always
     healthcheck:
       test: ["CMD", "/lucos_images", "--healthcheck"]
