@@ -22,94 +22,87 @@ He also set one requirement: **provenance must be tracked from the start**, beca
 
 ### 2. No image is stored without provenance
 
-An image has one or more **provenance records**. A request to add an image must include one, and the image and its record are saved in a single transaction. If the record is missing or incomplete, the request is refused.
+A request to add an image must include its provenance. The image and its provenance are saved in a single transaction, and the request is refused if anything is missing.
 
-One image can have several records, because the same cover is often found in every track on an album. Sending the same image, method and source again doesn't add a duplicate.
+| Field | Set by | Meaning |
+|---|---|---|
+| `source_uri` | Client | The exact file we took the image from: the track it was embedded in, or the image file itself |
+| `provenance` | Client | Where the image came to us from, such as `bandcamp`. If we don't know, this must say `ambiguous`. It can't be left out |
+| `source_system` | Service | Which system sent it, taken from the key it used |
+| `uploaded_at` | Service | When it was uploaded |
 
-Each record keeps two questions apart, because we can usually answer the first but not the second:
+`provenance` uses the same values as the `provenance` tag in `lucos_media_metadata_api`, including `ambiguous`, which that system already uses for a source that isn't clear. `bbc-music` is a new value, only used for images.
 
-| Question | Field | Required? | Meaning |
-|---|---|---|---|
-| **Where did we get this file?** | `method` | Yes | `embedded-in-audio`, `file-beside-audio` or `manual-import` |
-| | `source_uri` | Yes | The exact file we took it from, such as the track's URL |
-| **Where did it come from originally?** | `origin` | Unless unknown | The shop, website or person that supplied it |
-| | `origin_certainty` | Yes | `known`, `inferred` or `unknown` |
-| | `origin_evidence` | Yes | Why we believe that, or what we checked if it's unknown |
-| **Who made it, and how may it be used?** | `credit`, `licence` | No | Left empty if we don't know. Empty never means it's free to use |
-| **Who recorded this?** | `recorded_by`, `recorded_at` | Set by the service | The client system, taken from its key, and the time |
+One image can have several provenance records, because the same cover is often found in every track on an album. Sending the same details again doesn't add another record.
 
-**"Unknown" has to be stated, never left blank.** A sender that doesn't know the origin must set `origin_certainty` to `unknown` and say what it checked. Leaving out `origin` without that is an error.
-
-**Records are only ever added.** Nothing in the API changes or deletes one. If we learn more later, that's a new record. Text fields have a maximum length, because a sender's mistakes can't be tidied up afterwards.
+The API can add records, but can't change or delete them. That's a limit on the API's clients, not a permanent rule about the data: a future migration could change existing records.
 
 ### 3. What we record for the first images
 
-| | Artist photos | Album art |
+| | `source_uri` | `provenance` |
 |---|---|---|
-| `method` | `manual-import` | `embedded-in-audio` or `file-beside-audio` |
-| `source_uri` | The photo's current `staticmedia.l42.eu` URL | The URL of the track, or of the image file beside it |
-| `origin` | BBC Music website | The shop, if the track is in that shop's folder (such as Bandcamp) |
-| `origin_certainty` | `inferred` | `inferred` if there's a shop, otherwise `unknown` |
-| `origin_evidence` | lucas42's description of why the collection was made, and the files' dates (December 2020) | The folder it was in, or that it wasn't in a known shop's folder |
-| `credit`, `licence` | Empty: the files don't say | Empty |
+| **Album art inside a track** | The track's URL | The shop whose folder the track is in, otherwise `ambiguous` |
+| **Album art beside a track** | The image file's URL | The same |
+| **Artist photos** | The photo's current `staticmedia.l42.eu` URL | `bbc-music`, once lucas42 has confirmed that's where they all came from. Any that didn't are `ambiguous`, or have their own value |
+| **Default images** | The image's current `staticmedia.l42.eu` URL | `ambiguous`, unless lucas42 knows where they came from |
 
-A shop is only `inferred` because a file's artwork can be changed after it's bought.
+`lucos_media_import` already works out a track's shop from its folder. It uses that one result for both the track and its art, so the two can't disagree.
 
 ### 4. The original file is always kept
 
-The service stores the exact bytes it was sent, and separately a version for the web: a JPEG, at most 1,000px on its longest side, with all metadata removed. An image is never enlarged.
+The service stores the exact bytes it was sent, and separately a version for the web. That's at most 1,000px on its longest side, with all metadata removed. It's a PNG if the original has transparency, as the default images do, and otherwise a JPEG. An image is never enlarged.
 
 Only the web version is served. Originals are stored apart from it, where no route can read them. They're kept because they may contain credits that conversion removes, and so that better web versions can be made later.
 
-### 5. URLs
+### 5. The API
 
-| URL | Who can use it | What it does |
+| Request | Scope | What it does |
 |---|---|---|
-| `GET /images/{id}.jpg` | Anyone | Serves an image. Its content never changes, so it can be cached permanently |
-| `GET /artists/{mbid}.jpg` | Anyone | Serves the photo for an artist, cached for a day. If there isn't one, returns a 404 with the placeholder image as its body, as now |
-| `GET /provenance/{id}` | `images:read` | Returns the image's details and provenance as JSON |
-| `POST /images` | `images:write` | Adds an image and a provenance record. Returns the image's URL |
-| `POST /originals/{sha256}/provenance` | `images:write` | Adds a record to an image we already hold, so that the file isn't sent again. Returns the image's URL, or a 404 if we don't have it |
+| `GET /images/{sha256}` | `images:read` | Serves the web version of an image |
+| `PUT /images/{sha256}` | `images:write` | Adds the image if we don't have it, and its provenance if that's new. Returns the image's URL |
 
-- `{id}` is 128 random bits, so it can't be guessed. The service finds duplicates by the SHA-256 of the original, which it never publishes.
-- **Public images and private provenance have separate paths**, so access never depends on how a URL ends. Under `/images/`, anything that isn't exactly a well-formed ID and `.jpg` gets a 404. Tests cover near misses, such as a trailing slash, `.JPG` and encoded characters.
-- `{mbid}` must be a valid UUID, checked before it's used for anything.
-- **There's no public list of images.**
-- **Provenance isn't public**, because it includes the locations of files in the music library.
-- Only the two public image URLs allow requests from any origin (CORS `*`). The music player's offline cache needs that.
+**An image's ID is the SHA-256 of its original file.** A client can work that out for itself, so adding an image takes one request, which is safe to repeat. The client doesn't need to check first whether we already have the image. The service refuses a file that doesn't match its ID.
+
+A client always sends the file. If the samples are typical, that's about 0.5GB for each weekly scan. If that proves too much, a way to skip files we already have can be added later.
+
+Artist photos and default images are ordinary images, with no endpoints of their own. Section 10 covers how other systems find the right one.
+
+An ID that isn't exactly 64 lowercase hexadecimal characters gets a 404, before it's used in a file path. The web version of an image can be cached for a year, but only by the browser that requested it (`Cache-Control: private`).
 
 ### 6. Access
 
-- `images:write` is held by `lucos_media_import`, through a linked credential. The server enforces the scope, and only accepts the token part of a `CLIENT_KEYS` entry (see [lucas42/lucos#351](https://github.com/lucas42/lucos/issues/351)).
-- `images:read` is for people and agents checking provenance, through aithne.
-- The key for adding images can't be used to read provenance.
+**Every image needs a login**, using the same method as `lucos_private` does for tracks: a linked credential from `lucos_creds`, sent as basic auth.
 
-### 7. Withdrawing an image
+| System | Scope |
+|---|---|
+| `lucos_media_import` | `images:write` |
+| `lucos_media_seinn` | `images:read` |
+| `lucos_arachne` | `images:read` |
 
-An image can be withdrawn with a command run inside the container, for example if a rights holder complains. There's no API for it.
+- The service enforces the scopes, and only accepts the token part of a `CLIENT_KEYS` entry (see [lucas42/lucos#351](https://github.com/lucas42/lucos/issues/351)).
+- The key is checked first, so the response doesn't show whether an image exists.
+- Like `lucos_private`, it allows requests from any origin (CORS `*`) with an `Authorization` header, and answers `OPTIONS` requests without a key. Browsers need both for the music player to send its credential.
+- `lucos_media_seinn` sends its credential to the browser of anyone allowed to use it. It already does this for tracks. That's why its key can only read images.
 
-- Both files are deleted, and the image's URL returns a 410 (gone).
-- Its database row, SHA-256 and provenance are kept, along with the date and reason. If the same file is sent again, it's refused.
-- A withdrawn artist photo is replaced by the placeholder.
-- The command doesn't change other systems. Any `img` tag that links to the image has to be removed by hand.
+Nothing needs to read provenance through the API yet, so there's no endpoint for it. It's in the database, and an endpoint can be added when something needs one.
 
-### 8. Handling images safely
+### 7. Handling images safely
 
 Images come from outside lucOS, so they aren't trusted.
 
 - Check the key before reading the request body. Limit the body to 10MB, and images to 16 million pixels, checked before decoding.
 - Accept only JPEG and PNG, identified by content and not by name.
 - Decode one image at a time, in a container with a memory limit, no root access, and no access to the NAS. The limit is tested with a progressive JPEG of the maximum size, which needs the most memory.
-- Never accept a file name, path or URL to fetch from the client.
+- Never accept a file name, path or URL to fetch from the client. `source_uri` is only stored, and has a maximum length.
 - Serve every image with `X-Content-Type-Options: nosniff`.
 
-### 9. Built in Go, with SQLite
+### 8. Built in Go, with SQLite
 
 - **Go's image decoders are memory-safe.** The riskiest job here is reading untrusted images. Most other languages, Python included, use C libraries for that, where a bug can let an attacker run code.
 - **They read our images.** Go's standard decoders read all 247 artist files and 83 of a sample of 85 covers. The other two weren't images: one was empty, and one was four zero bytes.
-- **lucOS already has services like this.** `lucos_aithne` and `lucos_media_metadata_api` are both in Go with SQLite, and can be used as a guide for keys, scopes and logins.
+- **lucOS already has services like this.** `lucos_media_metadata_api` is also in Go with SQLite, and can be used as a guide for keys and scopes.
 
-### 10. Storage and backups
+### 9. Storage, backups and health
 
 There are two volumes, both backed up daily by `lucos_backups` as full snapshots:
 
@@ -118,55 +111,74 @@ There are two volumes, both backed up daily by `lucos_backups` as full snapshots
 
 A file is written before the database refers to it. If something fails in between, the worst case is an unused file.
 
-Judging by the sample, I'd expect less than 1GB in total: up to about 5,000 images averaging 114KB, plus their web versions.
+Judging by the sample, I'd expect less than 1GB in total: up to about 5,000 images averaging 114KB, plus their web versions. If backups of the files ever become a problem, the web versions could move to their own volume with lighter backups, as they can be made again from the originals.
 
-### 11. Health
+`/_info` reports a problem if any image has no provenance, or if a stored file is missing. It's public, so it gives **counts only**, and never an ID, source or file path. Those go to the container's log.
 
-`/_info` reports a problem if any image has no provenance record, or if a stored file is missing. It also counts images by `origin_certainty`, so we can see how many have an unknown origin. Withdrawn images don't count as missing.
+### 10. How other systems use it
 
-`/_info` is public, so it gives **counts only**. It never includes an image ID, hash, source or file path, not even in `debug` or `techDetail`. Those details go to the container's log instead.
+**Album art belongs to a track.** For every file it scans, `lucos_media_import` sends the art to `lucos_images`, then sets the track's `img` tag to the URL it gets back. It prefers embedded art to a file beside the track.
 
-### 12. How other systems use it
+- **It sets `img` on every scan, whether or not the track already has one**, so the tag always matches the file. If the file no longer has any art, the tag is removed. `lucos_media_metadata_api` already does nothing when the value hasn't changed.
+- That needs its own request. The importer's existing request asks the API to fill in only missing tags, to protect changes made by hand, and that stays as it is for the other tags.
+- `img` therefore isn't for editing by hand, because the next scan would undo it.
+- If `lucos_images` can't be reached, the track is still imported and its `img` is left alone. The next weekly scan tries again.
 
-- **`lucos_media_import`** sends the art it finds during its scans, then saves the returned URL in the track's `img` tag. It prefers embedded art to a file beside the track. If `lucos_images` can't be reached, the track is still imported, and the next weekly scan tries again. If an image is refused because it was withdrawn, the track is left without one.
-- **`lucos_media_metadata_api`** stores that tag, and publishes it as `foaf:depiction`.
-- **`lucos_media_manager`** and **`lucos_arachne`** use the track's `img` if there is one. For artist photos, they change host name and keep the same path.
-- **The existing artist photos** are added by a one-off command run inside the container, not through the API.
+**A photo of an artist belongs to the artist.** `lucos_media_metadata_api` already has a record for each artist, and that gets a new `image` field.
 
-The `/artists/` folder in `lucos_static_media` is removed once nothing uses it. That service stays for now, as it also holds the default images that the music player uses.
+- It's returned with the artist wherever a track is returned, so it also works for the many tracks with no MusicBrainz ID. Only 2,334 of 14,786 have one.
+- It's published as RDF (`foaf:depiction`), as is a track's `img`.
+- The existing photos are added by a one-off script, which uses the tracks' MBIDs to find each photo's artist. If an MBID could mean more than one artist, the script lists it for a person to decide.
+
+**Showing images:**
+
+- **`lucos_media_manager`** uses the track's `img`, then its artist's `image`, then the default image. It no longer builds URLs from MBIDs.
+- **`lucos_media_seinn`** sends its credential when it loads an image, as it does for tracks. That covers saving images for offline use, the image on the page, and the artwork it gives to the device's media controls.
+- **`lucos_arachne`** finds images from the RDF. Its server fetches them with its own credential and passes them to the browser, so people using it don't need another permission.
+
+**The default images** (`music-pic.png` and `music-error.png`) move here too. `lucos_media_manager` and `lucos_media_seinn` refer to them by ID. The player needs to have saved the error image in advance, as it may be offline when it's needed.
+
+The `/artists/` folder and the default images are removed from `lucos_static_media` once nothing uses them. That service has to stay, because `lucos_time` gets its videos from it.
+
+### 11. Removing an image
+
+There's no feature for this. The README will explain how to delete an image's files and database rows by hand, and that `lucos_media_import` will send it again unless the art is removed from the music file too. If removing images turns out to be a regular need, we can build something then.
 
 ## Consequences
 
 ### Positive
 
-- Every image has a stated source, or a stated reason why we don't know it.
+- Every image has a stated source, or says that we don't know it.
+- Images can only be loaded by systems with a credential. Today, all the artist photos are public.
+- Sending an image again is always safe. If one is lost, the next weekly scan restores it with the same URL.
+- Every track by an artist can show that artist's photo, not only those with an MBID.
 - Other systems use an API, and don't need to know where files are on the NAS.
-- New images are backed up automatically.
 - A bug in handling an image can't expose the music library, or any other system's keys apart from those this service checks.
 
 ### Negative
 
 - It's another service to run and keep up to date, for a Low priority need.
-- **Most provenance will be weak at first.** We'll know which file each image came from, but the original source will often be `inferred` or `unknown`. This design makes that visible, but can't fix it.
-- **Anyone with an image's URL can load it**, although covers are usually copyrighted. Anyone can also test whether we have a photo of a particular artist, because MBIDs are public. That's still less than today, when all the artist photos are listed publicly.
+- **Most provenance will be weak at first.** We'll know which file each image came from, but often not where it came from before that. This design makes that visible, but can't fix it.
+- `provenance` doesn't say how sure we are. A cover in a shop's folder is recorded as from that shop, though someone could have changed it since. `source_uri` shows what that was based on.
+- **More systems have to change than if images were public**: `lucos_media_seinn` and `lucos_arachne` both need a credential and new code to load images.
+- Anyone who can use `lucos_media_seinn` can get its credential, and load any image whose ID they know. They can't list images.
 - Keeping originals roughly doubles the storage needed.
 - Go ignores embedded colour profiles, so a few covers may look slightly different. In the sample, 4 of 85 had a profile.
-- avalon has one disk. After a failure, images added since the last nightly backup would be lost. Album art would only return if the tracks' `img` tags were cleared first, because scans only fill in missing tags.
+- avalon has one disk. After a failure, images added since the last nightly backup are missing until the next weekly scan.
 - The first full scan will update several thousand tracks, and each update notifies three other systems. It may need spreading out.
-- Withdrawing an image can't recall copies already in browsers, music players or older backups. It also only blocks that exact file, so a slightly different copy of the same cover would be accepted.
-- If the key for adding images leaked, someone could add false provenance that can't be deleted. `recorded_by` would help to find it.
 
 ## Alternatives considered
 
 - **Hosting from the NAS**, through `lucos_static_media`, `lucos_private` or a new service on xwing. See the comparison linked above.
-- **One free-text provenance field.** Quicker, but we couldn't count the images with an unknown source, or tell a guess from a fact.
+- **Images that anyone can load if they know the URL.** An earlier draft had this, with IDs that couldn't be guessed. It needs fewer changes in other systems, but copyrighted covers would be public, and lucOS already has a simple way to protect files.
+- **Loading images with a personal login, through `lucos_aithne`.** Every viewer would need a new permission, and `lucos_images` would need a second way of checking access.
+- **UUIDs for image IDs.** They'd work, but a client couldn't work one out from the file, so it would have to ask for it or save it. They'd suit images that need an ID nobody can guess, which doesn't matter when every request needs a login.
+- **A separate URL for artist photos, using the MBID.** That's how it works today, but `lucos_images` would have to know which artist each photo shows, and it would only work for tracks with an MBID.
+- **More provenance fields**: how the file was obtained, how sure we are and why, credit, and licence. We'd have no credit or licence for the first images, and `source_uri` already shows most of the rest. As we keep the originals, any credits inside them can be read later.
 - **Making provenance optional, to be filled in later.** That's how the artist photos ended up with none.
 - **Keeping provenance in `lucos_media_metadata_api`.** It only knows about music, and one image can belong to many tracks. The record could also get separated from the image.
-- **Storing provenance as RDF from the start.** Nothing would read it yet. These fields should convert to a standard vocabulary, such as the W3C's PROV, when something does.
 - **Keeping only the web version.** It would halve the storage, but destroy any credits inside the file.
-- **Names based on the image's content.** Someone could hash well-known covers to find out which ones we have. A secret would prevent that, but random names are simpler now that there's a database.
 - **Python with Pillow**, as in `lucos_photos`. It supports more formats and handles colour profiles, but it decodes images in C.
-- **Requiring a login to load images.** Every viewer would need a new permission, and the music player's offline cache would need changes, all to protect album covers.
 
 ## Deferred work
 
@@ -174,5 +186,5 @@ The `/artists/` folder in `lucos_static_media` is removed once nothing uses it. 
 - [#2](https://github.com/lucas42/lucos_images/issues/2): choose the most relevant image for any item.
 - [#3](https://github.com/lucas42/lucos_images/issues/3): keep our own copies of images from other websites.
 - [#4](https://github.com/lucas42/lucos_images/issues/4): consider fanart.tv as a source.
-- [#5](https://github.com/lucas42/lucos_images/issues/5): support private images.
-- [#6](https://github.com/lucas42/lucos_images/issues/6): describe what images show, and publish that as RDF.
+- [#5](https://github.com/lucas42/lucos_images/issues/5): give some images stricter access than others.
+- [#6](https://github.com/lucas42/lucos_images/issues/6): describe what images show, and publish that and their provenance as RDF.
