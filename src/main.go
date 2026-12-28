@@ -56,7 +56,7 @@ func infoHandler(db *sql.DB) http.HandlerFunc {
 			"metrics": map[string]any{},
 			"ci":      map[string]string{"circle": "gh/lucas42/lucos_images"},
 		}
-		if version := os.Getenv("VERSION"); version != "" {
+		if version := os.Getenv("VERSION"); version != "" { // lucos_repos: noenv VERSION
 			info["version"] = version
 		}
 		json.NewEncoder(w).Encode(info)
