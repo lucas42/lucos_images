@@ -1,9 +1,9 @@
 package main
 
 import (
-	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -13,11 +13,15 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const databasePath = "/var/lib/images/db/images.sqlite"
+const (
+	databasePath = "/var/lib/images/db/images.sqlite"
+	filesPath    = "/var/lib/images/files"
+)
 
 type check struct {
 	OK         bool   `json:"ok"`
 	TechDetail string `json:"techDetail"`
+	Debug      string `json:"debug,omitempty"`
 }
 
 func openDatabase(path string) (*sql.DB, error) {
@@ -32,26 +36,26 @@ func openDatabase(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-func databaseReadable(ctx context.Context, db *sql.DB) bool {
-	// Monitoring gives /_info one second in total.
-	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	var count int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master").Scan(&count); err != nil {
-		log.Printf("database read failed: %v", err)
-		return false
-	}
-	return true
-}
-
-func infoHandler(db *sql.DB) http.HandlerFunc {
+func infoHandler(s store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		noProvenance, missingFiles, err := s.problems()
+		if err != nil {
+			log.Printf("database read failed: %v", err)
+		}
+		countCheck := func(count int, techDetail string) check {
+			if err != nil {
+				return check{OK: false, TechDetail: techDetail, Debug: "could not be checked"}
+			}
+			return check{OK: count == 0, TechDetail: techDetail, Debug: fmt.Sprintf("%d found", count)}
+		}
 		info := map[string]any{
 			"system": os.Getenv("SYSTEM"),
 			"title":  "Images",
 			"checks": map[string]check{
-				"database": {OK: databaseReadable(r.Context(), db), TechDetail: "Whether the SQLite database can be read"},
+				"database":   {OK: err == nil, TechDetail: "Whether the SQLite database can be read"},
+				"provenance": countCheck(noProvenance, "Images with no provenance record"),
+				"files":      countCheck(missingFiles, "Original or web version files which are missing"),
 			},
 			"metrics": map[string]any{},
 			"ci":      map[string]string{"circle": "gh/lucas42/lucos_images"},
@@ -78,6 +82,13 @@ func healthcheck(port string) int {
 	return 0
 }
 
+func newRouter(s store, clients map[string]client, origin string) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /_info", infoHandler(s))
+	mux.Handle("/images/", &imageHandler{store: s, clients: clients, origin: origin})
+	return mux
+}
+
 func main() {
 	port := os.Getenv("PORT")
 	if port == "" {
@@ -90,8 +101,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("cannot open database: %v", err)
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /_info", infoHandler(db))
+	images, err := newStore(db, filesPath)
+	if err != nil {
+		log.Fatalf("cannot set up storage: %v", err)
+	}
+	clients := parseClientKeys(os.Getenv("CLIENT_KEYS"))
+	if len(clients) == 0 {
+		log.Print("no usable CLIENT_KEYS, so every request for an image will be refused")
+	}
+	mux := newRouter(images, clients, os.Getenv("APP_ORIGIN"))
 	server := &http.Server{
 		Addr:              ":" + port,
 		Handler:           mux,
