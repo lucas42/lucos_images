@@ -39,7 +39,7 @@ func openDatabase(path string) (*sql.DB, error) {
 func infoHandler(s store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		noProvenance, missingFiles, err := s.problems()
+		noProvenance, missingFiles, err := s.problems(r.Context())
 		if err != nil {
 			log.Printf("database read failed: %v", err)
 		}

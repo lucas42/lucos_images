@@ -15,10 +15,11 @@ import (
 const (
 	maxFileBytes = 10 << 20
 	maxPixels    = 16_000_000
+	maxSide      = 65_535 // the resize's working memory grows with the height, so a very thin image needs a limit too
 	maxWebEdge   = 1000
 )
 
-var errUnacceptable = errors.New("not a JPEG or PNG of at most 16 million pixels")
+var errUnacceptable = errors.New("not a JPEG or PNG of at most 16 million pixels and 65,535 on a side")
 
 // webVersion re-encodes an original at no more than 1,000px, which also drops all its metadata.
 func webVersion(original []byte) ([]byte, string, error) {
@@ -36,7 +37,7 @@ func webVersion(original []byte) ([]byte, string, error) {
 	}
 	// Check the size from the header, before decoding allocates memory for it.
 	config, err := decodeConfig(bytes.NewReader(original))
-	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > maxPixels/config.Height {
+	if err != nil || config.Width < 1 || config.Height < 1 || config.Width > maxSide || config.Height > maxSide || config.Width > maxPixels/config.Height {
 		return nil, "", errUnacceptable
 	}
 	source, err := decode(bytes.NewReader(original))

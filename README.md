@@ -25,7 +25,7 @@ An image's ID is the SHA-256 of its original file, as 64 lowercase hexadecimal c
 
 | Field | Value |
 |---|---|
-| `file` | A JPEG or PNG, at most 10MB and 16 million pixels |
+| `file` | A JPEG or PNG, at most 10MB, 16 million pixels and 65,535 pixels on a side |
 | `source_uri` | The exact file the image was taken from, at most 2,000 bytes |
 | `provenance` | One of the values below |
 

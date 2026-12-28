@@ -221,6 +221,9 @@ func TestUnacceptableFilesAreRefused(t *testing.T) {
 	s, handler := testServer(t, clientKeys)
 	// A PNG header claiming more than 16 million pixels is refused before decoding.
 	assertStatus(t, put(handler, pngBytes(t, image.NewGray(image.Rect(0, 0, 4001, 4000)))), 415)
+	// Very thin images are refused, however few pixels they have.
+	assertStatus(t, put(handler, pngBytes(t, image.NewGray(image.Rect(0, 0, 1, maxSide+1)))), 415)
+	assertStatus(t, put(handler, pngBytes(t, image.NewGray(image.Rect(0, 0, maxSide+1, 1)))), 415)
 	assertStatus(t, put(handler, []byte("GIF89a not really an image")), 415)
 	assertStatus(t, put(handler, []byte{0, 0, 0, 0}), 415)
 	assertStatus(t, put(handler, []byte("\xff\xd8\xff truncated")), 415)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"os"
@@ -113,8 +114,11 @@ func (s store) add(sha string, original []byte, r record) (bool, error) {
 }
 
 // problems counts images with no provenance and missing files. Which ones they are only goes to the log.
-func (s store) problems() (noProvenance int, missingFiles int, err error) {
-	rows, err := s.db.Query("SELECT sha256, EXISTS (SELECT 1 FROM provenance p WHERE p.sha256 = i.sha256) FROM image i")
+func (s store) problems(ctx context.Context) (noProvenance int, missingFiles int, err error) {
+	// Monitoring gives /_info one second in total.
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, "SELECT sha256, EXISTS (SELECT 1 FROM provenance p WHERE p.sha256 = i.sha256) FROM image i")
 	if err != nil {
 		return
 	}
