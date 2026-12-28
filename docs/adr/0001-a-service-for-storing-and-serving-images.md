@@ -119,6 +119,12 @@ Judging by the sample, I'd expect less than 1GB in total: up to about 5,000 imag
 
 ### 10. How other systems use it
 
+> **Partly replaced by [`lucos_media_metadata_api` ADR-0003](https://github.com/lucas42/lucos_media_metadata_api/blob/main/docs/adr/0003-match-images-to-albums-and-only-fill-in-missing-ones.md) (2026-12-28):**
+>
+> - `lucos_media_metadata_api` matches covers to albums, not `lucos_media_import`.
+> - `lucos_media_import` only fills in missing images, for both tracks and albums. It never replaces or removes one.
+> - A track's `img` is sent with its other tags, not in its own request.
+
 Images belong to one of three things, each with its own record in `lucos_media_metadata_api`: a track, an album or an artist.
 
 **Art embedded in a music file belongs to the track.** For every file it scans, `lucos_media_import` sends the art to `lucos_images`, then sets the track's `img` tag to the URL it gets back.
