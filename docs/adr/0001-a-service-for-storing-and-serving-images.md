@@ -42,11 +42,11 @@ The API can add records, but can't change or delete them. That's a limit on the 
 | | `source_uri` | `provenance` |
 |---|---|---|
 | **Album art inside a track** | The track's URL | The shop whose folder the track is in, otherwise `ambiguous` |
-| **Album art beside a track** | The image file's URL | The same |
-| **Artist photos** | The photo's current `staticmedia.l42.eu` URL | `bbc-music`, as lucas42 has confirmed |
+| **Album art in a folder** | The image file's URL | The shop whose folder it's in, otherwise `ambiguous` |
+| **Artist photos**, and the placeholder for a missing one | The image's current `staticmedia.l42.eu` URL | `bbc-music`, as lucas42 has confirmed |
 | **Default images** | The image's current `staticmedia.l42.eu` URL | `self-made`, as lucas42 has confirmed |
 
-`lucos_media_import` already works out a track's shop from its folder. It uses that one result for both the track and its art, so the two can't disagree.
+`lucos_media_import` already works out a track's shop from its folder. It uses the same folder mapping for tracks and for art, so the two can't disagree.
 
 ### 4. The original file is always kept
 
@@ -119,28 +119,50 @@ Judging by the sample, I'd expect less than 1GB in total: up to about 5,000 imag
 
 ### 10. How other systems use it
 
-**Album art belongs to a track.** For every file it scans, `lucos_media_import` sends the art to `lucos_images`, then sets the track's `img` tag to the URL it gets back. It prefers embedded art to a file beside the track.
+Images belong to one of three things, each with its own record in `lucos_media_metadata_api`: a track, an album or an artist.
 
-- **It sets `img` on every scan, whether or not the track already has one**, so the tag always matches the file. If the file no longer has any art, the tag is removed. `lucos_media_metadata_api` already does nothing when the value hasn't changed.
+**Art embedded in a music file belongs to the track.** For every file it scans, `lucos_media_import` sends the art to `lucos_images`, then sets the track's `img` tag to the URL it gets back.
+
+- **It sets `img` on every scan, whether or not the track already has one**, so the tag always matches the file. If the file no longer has any embedded art, the tag is removed. `lucos_media_metadata_api` already does nothing when the value hasn't changed.
 - That needs its own request. The importer's existing request asks the API to fill in only missing tags, to protect changes made by hand, and that stays as it is for the other tags.
-- `img` therefore isn't for editing by hand, because the next scan would undo it.
-- If `lucos_images` can't be reached, the track is still imported and its `img` is left alone. The next weekly scan tries again.
 
-**A photo of an artist belongs to the artist.** `lucos_media_metadata_api` already has a record for each artist, and that gets a new `image` field.
+**An image file in a folder belongs to an album.** Album records get a new `image` field. Once the weekly scan has finished, `lucos_media_import` looks at each folder that has both music and images, and matches it to an album using the tracks inside it. A folder matches an album only if both of these are true:
 
-- It's returned with the artist wherever a track is returned, so it also works for the many tracks with no MusicBrainz ID. Only 2,334 of 14,786 have one.
-- It's published as RDF (`foaf:depiction`), as is a track's `img`.
+- More than half of the music files in the folder are on that album.
+- More than half of that album's tracks are in the folder.
+
+So a folder can't match two albums, and an album can't match two folders. If nothing matches, no album gets the image, and the folder is listed in the log.
+
+The tracks are used because folder names aren't reliable: in the live library, only 24 of 264 folders have exactly the same name as an album. The second condition is needed because `lucos_media_metadata_api` has one album record for each name, so "Greatest Hits" covers records by several artists.
+
+If a folder has several images, the one named as the cover, folder or front is used. If none is, and there's more than one image, none is used. Images in a subfolder with no music, such as `covers`, are ignored for now.
+
+On live data, these rules give an image to 239 albums, which have 2,920 tracks between them. Of the other 25 folders, 19 don't match an album and 6 have no clear front cover.
+
+As with tracks, an album's `image` is set again every week, and removed if there's no longer a match. A new folder's image is added by the next weekly scan, not straight away.
+
+**For both tracks and albums:**
+
+- These images aren't for editing by hand, because the next scan would undo it.
+- Nothing is removed because of an error. If a file can't be read or `lucos_images` can't be reached, the existing image is left alone, and the next weekly scan tries again. Albums' images are only removed if every folder could be listed, and every request to `lucos_media_metadata_api` worked.
+
+**A photo of an artist belongs to the artist.** `lucos_media_metadata_api` already has a record for each artist, and that gets a new `image` field too.
+
+- It also works for the many tracks with no MusicBrainz ID. Only 2,334 of 14,786 have one.
 - The existing photos are added by a one-off script, which uses the tracks' MBIDs to find each photo's artist. If an MBID could mean more than one artist, the script lists it for a person to decide.
+- Scans don't change it, as the photos aren't in the music library.
+
+Wherever `lucos_media_metadata_api` returns a track, it includes the images of its album and artist. All three kinds are published as RDF (`foaf:depiction`).
 
 **Showing images:**
 
-- **`lucos_media_manager`** uses the track's `img`, then its artist's `image`, then the default image. It no longer builds URLs from MBIDs.
+- **`lucos_media_manager`** uses the first it finds of the track's `img`, its album's `image`, its artist's `image`, and the default image. It no longer builds URLs from MBIDs. In the longer term, that choice should move into `lucos_images`, so that every system makes it the same way ([#2](https://github.com/lucas42/lucos_images/issues/2)). That isn't part of this version.
 - **`lucos_media_seinn`** sends its credential when it loads an image, as it does for tracks. That covers saving images for offline use, the image on the page, and the artwork it gives to the device's media controls.
 - **`lucos_arachne`** finds images from the RDF. Its server fetches them with its own credential and passes them to the browser, so people using it don't need another permission.
 
 **The default images** (`music-pic.png` and `music-error.png`) move here too. `lucos_media_manager` and `lucos_media_seinn` refer to them by ID. The player needs to have saved the error image in advance, as it may be offline when it's needed.
 
-The placeholder for a missing artist photo isn't needed any more, so it isn't moved.
+The placeholder for a missing artist photo moves as well. Nothing in this version uses it, but it may be useful later, for example on an artist page in `lucos_media_metadata_manager`.
 
 The `/artists/` folder and the default images are removed from `lucos_static_media` once nothing uses them. That service has to stay, because `lucos_time` gets its videos from it.
 
@@ -156,6 +178,7 @@ There's no feature for this. The README will explain how to delete an image's fi
 - Images can only be loaded by systems with a credential. Today, all the artist photos are public.
 - Sending an image again is always safe. If one is lost, the next weekly scan restores it with the same URL.
 - Every track by an artist can show that artist's photo, not only those with an MBID.
+- Tracks without art of their own can show their album's cover.
 - Other systems use an API, and don't need to know where files are on the NAS.
 - A bug in handling an image can't expose the music library, or any other system's keys apart from those this service checks.
 
@@ -169,6 +192,8 @@ There's no feature for this. The README will explain how to delete an image's fi
 - Keeping originals roughly doubles the storage needed.
 - Go ignores embedded colour profiles, so a few covers may look slightly different. In the sample, 4 of 85 had a profile.
 - avalon has one disk. After a failure, images added since the last nightly backup are missing until the next weekly scan.
+- **Some covers on disk won't be used**: those in folders which don't match an album, and those in `covers` subfolders.
+- Albums by different artists with the same name share one record, so in rare cases a track could show another album's cover. Fixing that means changing how `lucos_media_metadata_api` stores albums.
 - The first full scan will update several thousand tracks, and each update notifies three other systems. It may need spreading out.
 
 ## Alternatives considered
@@ -179,6 +204,8 @@ There's no feature for this. The README will explain how to delete an image's fi
 - **UUIDs for image IDs.** They'd work, but a client couldn't work one out from the file, so it would have to ask for it or save it. They'd suit images that need an ID nobody can guess, which doesn't matter when every request needs a login.
 - **A separate URL for artist photos, using the MBID.** That's how it works today, but `lucos_images` would have to know which artist each photo shows, and it would only work for tracks with an MBID.
 - **More provenance fields**: how the file was obtained, how sure we are and why, credit, and licence. We'd have no credit or licence for the first images, and `source_uri` already shows most of the rest. As we keep the originals, any credits inside them can be read later.
+- **Matching a folder to an album by name.** Most folder names include the artist or year too, and albums with the same name can't be told apart.
+- **Using a folder's image for every track in it.** That works without matching an album, but the same image would be set on every track, and a folder with a mix of albums would get the wrong covers.
 - **Making provenance optional, to be filled in later.** That's how the artist photos ended up with none.
 - **Keeping provenance in `lucos_media_metadata_api`.** It only knows about music, and one image can belong to many tracks. The record could also get separated from the image.
 - **Keeping only the web version.** It would halve the storage, but destroy any credits inside the file.
