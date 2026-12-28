@@ -174,6 +174,8 @@ The `/artists/` folder and the default images are removed from `lucos_static_med
 
 ### 11. Removing an image
 
+> **Replaced by [ADR-0002](0002-remove-images-with-a-command-and-tell-loganne.md) (2026-12-28):** images will be removed with a command. Until [#22](https://github.com/lucas42/lucos_images/issues/22) is live, they're still removed by hand, as described here.
+
 There's no feature for this. The README will explain how to delete an image's files and database rows by hand, and that `lucos_media_import` will send it again unless the art is removed from the music file too. If removing images turns out to be a regular need, we can build something then.
 
 ## Consequences
