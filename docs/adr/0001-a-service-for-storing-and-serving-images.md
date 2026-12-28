@@ -12,7 +12,7 @@ lucOS systems want to show images of music: album covers and photos of artists.
 
 lucas42 chose a new service on avalon over hosting the images from the NAS. The four options are compared in [this comment](https://github.com/lucas42/lucos_media_import/issues/241#issuecomment-8129826456), with [a correction](https://github.com/lucas42/lucos_media_import/issues/241#issuecomment-8132845205).
 
-He also set one requirement: **provenance must be tracked from the start**, because it's hard to add afterwards. The artist photos show why. None of the 247 files (246 photos and a placeholder) has any embedded information about its source, so everything we know about where they came from is in people's memories.
+He also set one requirement: **provenance must be tracked from the start**, because it's hard to add afterwards. The artist photos show why. None of the 247 files (246 photos and a placeholder) has any embedded information about its source, so we only know where they came from because lucas42 remembers: all of them, placeholder included, are from the old BBC Music website (Project Elvis).
 
 ## Decision
 
@@ -43,7 +43,7 @@ The API can add records, but can't change or delete them. That's a limit on the 
 |---|---|---|
 | **Album art inside a track** | The track's URL | The shop whose folder the track is in, otherwise `ambiguous` |
 | **Album art beside a track** | The image file's URL | The same |
-| **Artist photos** | The photo's current `staticmedia.l42.eu` URL | `bbc-music`, once lucas42 has confirmed that's where they all came from. Any that didn't are `ambiguous`, or have their own value |
+| **Artist photos** | The photo's current `staticmedia.l42.eu` URL | `bbc-music`, as lucas42 has confirmed |
 | **Default images** | The image's current `staticmedia.l42.eu` URL | `ambiguous`, unless lucas42 knows where they came from |
 
 `lucos_media_import` already works out a track's shop from its folder. It uses that one result for both the track and its art, so the two can't disagree.
@@ -137,6 +137,8 @@ Judging by the sample, I'd expect less than 1GB in total: up to about 5,000 imag
 - **`lucos_arachne`** finds images from the RDF. Its server fetches them with its own credential and passes them to the browser, so people using it don't need another permission.
 
 **The default images** (`music-pic.png` and `music-error.png`) move here too. `lucos_media_manager` and `lucos_media_seinn` refer to them by ID. The player needs to have saved the error image in advance, as it may be offline when it's needed.
+
+The placeholder for a missing artist photo isn't needed any more, so it isn't moved.
 
 The `/artists/` folder and the default images are removed from `lucos_static_media` once nothing uses them. That service has to stay, because `lucos_time` gets its videos from it.
 
