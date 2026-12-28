@@ -31,7 +31,7 @@ A request to add an image must include its provenance. The image and its provena
 | `source_system` | Service | Which system sent it, taken from the key it used |
 | `uploaded_at` | Service | When it was uploaded |
 
-`provenance` uses the same values as the `provenance` tag in `lucos_media_metadata_api`, including `ambiguous`, which that system already uses for a source that isn't clear. `bbc-music` is a new value, only used for images.
+`provenance` uses the same values as the `provenance` tag in `lucos_media_metadata_api`, including `ambiguous`, which that system already uses for a source that isn't clear. There are two new values, only used for images: `bbc-music`, and `self-made` for images lucas42 made himself.
 
 One image can have several provenance records, because the same cover is often found in every track on an album. Sending the same details again doesn't add another record.
 
@@ -44,7 +44,7 @@ The API can add records, but can't change or delete them. That's a limit on the 
 | **Album art inside a track** | The track's URL | The shop whose folder the track is in, otherwise `ambiguous` |
 | **Album art beside a track** | The image file's URL | The same |
 | **Artist photos** | The photo's current `staticmedia.l42.eu` URL | `bbc-music`, as lucas42 has confirmed |
-| **Default images** | The image's current `staticmedia.l42.eu` URL | `ambiguous`, unless lucas42 knows where they came from |
+| **Default images** | The image's current `staticmedia.l42.eu` URL | `self-made`, as lucas42 has confirmed |
 
 `lucos_media_import` already works out a track's shop from its folder. It uses that one result for both the track and its art, so the two can't disagree.
 
