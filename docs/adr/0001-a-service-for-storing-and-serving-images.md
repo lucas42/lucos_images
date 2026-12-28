@@ -84,6 +84,8 @@ An ID that isn't exactly 64 lowercase hexadecimal characters gets a 404, before 
 - Like `lucos_private`, it allows requests from any origin (CORS `*`) with an `Authorization` header, and answers `OPTIONS` requests without a key. Browsers need both for the music player to send its credential.
 - `lucos_media_seinn` sends its credential to the browser of anyone allowed to use it. It already does this for tracks. That's why its key can only read images.
 
+**A credential is only ever sent to `lucos_images`.** An image's URL comes from a tag that could be edited to point anywhere. So before sending its credential, a system parses the URL and checks that its origin is exactly that of `lucos_images` (`https://images.l42.eu` in production). Any other image is loaded without a credential.
+
 Nothing needs to read provenance through the API yet, so there's no endpoint for it. It's in the database, and an endpoint can be added when something needs one.
 
 ### 7. Handling images safely
