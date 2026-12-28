@@ -36,7 +36,7 @@ func testServer(t *testing.T, keys string) (store, http.Handler) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, newRouter(s, parseClientKeys(keys), "https://images.example")
+	return s, newRouter(s, parseClientKeys(keys), "https://images.example", loganne{})
 }
 
 func idOf(content []byte) string {

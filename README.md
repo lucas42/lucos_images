@@ -51,16 +51,30 @@ One image can have several provenance records. The API can't change or delete th
 
 ## Removing an image
 
-There's no feature for this. To remove one by hand:
+On avalon, run:
 
-1. Delete `originals/{sha256}` and `web/{sha256}` from the `files` volume.
-2. Delete the database rows: `DELETE FROM provenance WHERE sha256 = '{sha256}'; DELETE FROM image WHERE sha256 = '{sha256}';`
+```bash
+docker exec lucos_images /lucos_images --delete <sha256>
+```
+
+This deletes the image's database rows and files, then tells Loganne. It's safe to run again, and sends the event again even if the image has already gone, so repeat it if it fails. It refuses to run if `LOGANNE_ENDPOINT` isn't set.
 
 Then:
 
-* lucos_media_import will send it again, unless the art is also removed from the music files.
-* Links to the image in lucos_media_metadata_api need removing.
+* lucos_media_import will send it again, if the art is still in the music library.
+* Links to the image in lucos_media_metadata_api need clearing by hand until [lucas42/lucos_loganne#723](https://github.com/lucas42/lucos_loganne/issues/723) is live.
 * Copies may remain in browsers and backups.
+
+## Events
+
+These are sent to Loganne at `LOGANNE_ENDPOINT`, each with the image's `imageUrl`:
+
+| Type | When | `level` |
+|---|---|---|
+| `imageAdded` | An image is stored for the first time | `detail` |
+| `imageDeleted` | An image is removed with the command above | `routine` |
+
+Sending an image we already have sends nothing. `imageAdded` is sent in the background, so a problem with Loganne never affects an upload.
 
 ## Storage
 
