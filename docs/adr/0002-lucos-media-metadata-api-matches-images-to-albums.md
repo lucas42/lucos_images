@@ -28,7 +28,7 @@ The rest of section 10 still applies. The request and response are defined in [l
 
 ### Positive
 
-- The importer's credential can't be used to read the metadata.
+- The importer never needs to know what's already stored. It only reports what it found.
 - Matching uses the albums as they are now, including any corrections made by hand, in the system that holds them.
 - The request is safe to repeat. A failure partway through changes nothing, so there are no half-finished updates.
 - The result is the same. On live data, the new rules pick the same 239 albums and covers as those in ADR-0001.
