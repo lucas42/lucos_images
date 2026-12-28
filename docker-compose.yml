@@ -13,6 +13,7 @@ services:
       - PORT
       - APP_ORIGIN
       - CLIENT_KEYS
+      - LOGANNE_ENDPOINT
       - GOMEMLIMIT=400MiB
     mem_limit: 512m
     memswap_limit: 512m

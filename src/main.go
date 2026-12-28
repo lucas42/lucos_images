@@ -36,6 +36,18 @@ func openDatabase(path string) (*sql.DB, error) {
 	return db, nil
 }
 
+func openStore() (store, error) {
+	db, err := openDatabase(databasePath)
+	if err != nil {
+		return store{}, fmt.Errorf("cannot open database: %w", err)
+	}
+	images, err := newStore(db, filesPath)
+	if err != nil {
+		return store{}, fmt.Errorf("cannot set up storage: %w", err)
+	}
+	return images, nil
+}
+
 func infoHandler(s store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -82,10 +94,10 @@ func healthcheck(port string) int {
 	return 0
 }
 
-func newRouter(s store, clients map[string]client, origin string) *http.ServeMux {
+func newRouter(s store, clients map[string]client, origin string, events loganne) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_info", infoHandler(s))
-	mux.Handle("/images/", &imageHandler{store: s, clients: clients, origin: origin})
+	mux.Handle("/images/", &imageHandler{store: s, clients: clients, origin: origin, events: events})
 	return mux
 }
 
@@ -97,19 +109,26 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheck(port))
 	}
-	db, err := openDatabase(databasePath)
-	if err != nil {
-		log.Fatalf("cannot open database: %v", err)
+	events := loganne{os.Getenv("LOGANNE_ENDPOINT"), os.Getenv("APP_ORIGIN")}
+	if len(os.Args) > 1 && os.Args[1] == "--delete" {
+		if err := deleteImage(os.Args[2:], openStore, events); err != nil {
+			log.Fatal(err)
+		}
+		log.Print("image removed")
+		return
 	}
-	images, err := newStore(db, filesPath)
+	images, err := openStore()
 	if err != nil {
-		log.Fatalf("cannot set up storage: %v", err)
+		log.Fatal(err)
+	}
+	if events.endpoint == "" {
+		log.Print("LOGANNE_ENDPOINT isn't set, so no events will be sent")
 	}
 	clients := parseClientKeys(os.Getenv("CLIENT_KEYS"))
 	if len(clients) == 0 {
 		log.Print("no usable CLIENT_KEYS, so every request for an image will be refused")
 	}
-	mux := newRouter(images, clients, os.Getenv("APP_ORIGIN"))
+	mux := newRouter(images, clients, events.origin, events)
 	server := &http.Server{
 		Addr:              ":" + port,
 		Handler:           mux,

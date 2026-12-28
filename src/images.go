@@ -34,6 +34,7 @@ type imageHandler struct {
 	store   store
 	clients map[string]client
 	origin  string
+	events  loganne
 	// One upload at a time, which bounds the memory used by request bodies and decoding.
 	uploads sync.Mutex
 }
@@ -73,6 +74,8 @@ func (h *imageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.get(w, r, match[1])
 	}
 }
+
+func imageURL(origin, sha string) string { return origin + "/images/" + sha }
 
 func cors(w http.ResponseWriter) {
 	w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -182,7 +185,8 @@ func (h *imageHandler) put(w http.ResponseWriter, r *http.Request, sha string, s
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if isNew {
+		h.events.imageAdded(sha, system)
 		w.WriteHeader(http.StatusCreated)
 	}
-	json.NewEncoder(w).Encode(map[string]string{"url": h.origin + "/images/" + sha})
+	json.NewEncoder(w).Encode(map[string]string{"url": imageURL(h.origin, sha)})
 }
