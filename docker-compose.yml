@@ -12,6 +12,7 @@ services:
       - SYSTEM
       - PORT
       - APP_ORIGIN
+      # lucos_repos: noenv VERSION
     mem_limit: 256m
     memswap_limit: 256m
     restart: always
