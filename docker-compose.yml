@@ -1,0 +1,27 @@
+services:
+  images:
+    build: .
+    container_name: lucos_images
+    image: lucas42/lucos_images:${VERSION:-latest}
+    ports:
+      - $PORT:$PORT
+    volumes:
+      - db:/var/lib/images/db
+      - files:/var/lib/images/files
+    environment:
+      - SYSTEM
+      - PORT
+      - APP_ORIGIN
+    mem_limit: 256m
+    memswap_limit: 256m
+    restart: always
+    healthcheck:
+      test: ["CMD", "/lucos_images", "--healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  db:
+  files:
