@@ -79,6 +79,8 @@ An ID that isn't exactly 64 lowercase hexadecimal characters gets a 404, before 
 | `lucos_media_seinn` | `images:read` |
 | `lucos_arachne` | `images:read` |
 
+These are the clients planned when this was decided, not a complete list of all future ones.
+
 - The service enforces the scopes, and only accepts the token part of a `CLIENT_KEYS` entry (see [lucas42/lucos#351](https://github.com/lucas42/lucos/issues/351)).
 - The key is checked first, so the response doesn't show whether an image exists.
 - Like `lucos_private`, it allows requests from any origin (CORS `*`) with an `Authorization` header, and answers `OPTIONS` requests without a key. Browsers need both for the music player to send its credential.
