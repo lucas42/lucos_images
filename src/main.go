@@ -25,7 +25,7 @@ type check struct {
 }
 
 func openDatabase(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(200)")
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(200)&_pragma=journal_mode(WAL)")
 	if err != nil {
 		return nil, err
 	}

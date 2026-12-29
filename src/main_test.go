@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -346,4 +347,31 @@ func TestInfoReportsProblemsAsCounts(t *testing.T) {
 	if checks, _ := info(); checks["database"].OK || checks["files"].OK {
 		t.Error("expected checks to fail once the database is closed")
 	}
+}
+
+func TestAnImageCanBeLoadedWhileAnotherIsBeingSaved(t *testing.T) {
+	s, handler := testServer(t, clientKeys)
+	original := jpegBytes(t, testImage(30, 20, 255))
+	assertStatus(t, put(handler, original), 201)
+	var path string
+	if err := s.db.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&path); err != nil {
+		t.Fatal(err)
+	}
+	other, err := openDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	saving, err := other.Conn(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer saving.Close()
+	// An exclusive transaction holds the lock which a save takes while writing to disk.
+	for _, statement := range []string{"BEGIN EXCLUSIVE", "INSERT INTO image VALUES ('part-saved', 'image/png')"} {
+		if _, err := saving.ExecContext(context.Background(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertStatus(t, get(handler, "/images/"+idOf(original)), 200)
 }
