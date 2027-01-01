@@ -14,6 +14,7 @@ services:
       - APP_ORIGIN
       - CLIENT_KEYS
       - LOGANNE_ENDPOINT
+      - KEY_LUCOS_LOGANNE
       - GOMEMLIMIT=400MiB
     mem_limit: 512m
     memswap_limit: 512m
