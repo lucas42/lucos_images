@@ -109,7 +109,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheck(port))
 	}
-	events := loganne{os.Getenv("LOGANNE_ENDPOINT"), os.Getenv("APP_ORIGIN")}
+	events, err := loganneFromEnv()
+	if err != nil {
+		log.Fatal(err)
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--delete" {
 		if err := deleteImage(os.Args[2:], openStore, events); err != nil {
 			log.Fatal(err)

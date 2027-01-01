@@ -10,6 +10,8 @@ docker compose up --build
 
 The service is then on `$PORT`.
 
+The service and the removal command won't run without `KEY_LUCOS_LOGANNE`.
+
 ## API
 
 Every request for an image needs basic auth. The user name is the client's system and environment, such as `lucos_media_seinn-production`, and the password is its key. Keys and scopes come from `CLIENT_KEYS`, which lucos_creds builds from linked credentials. With no `CLIENT_KEYS`, every request for an image is refused.
@@ -67,7 +69,7 @@ Then:
 
 ## Events
 
-These are sent to Loganne at `LOGANNE_ENDPOINT`, each with the image's `imageUrl`:
+These are sent to Loganne at `LOGANNE_ENDPOINT`, with `KEY_LUCOS_LOGANNE` as a bearer token, each with the image's `imageUrl`:
 
 | Type | When | `level` |
 |---|---|---|

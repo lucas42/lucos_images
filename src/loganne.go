@@ -3,16 +3,27 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 )
 
 // loganne sends events about images. With no endpoint set, uploads send nothing.
 type loganne struct {
-	endpoint, origin string
+	endpoint, origin, key string
+}
+
+func loganneFromEnv() (loganne, error) {
+	// Surrounding whitespace isn't valid in a header
+	key := strings.TrimSpace(os.Getenv("KEY_LUCOS_LOGANNE"))
+	if key == "" {
+		return loganne{}, errors.New("KEY_LUCOS_LOGANNE environment variable not set")
+	}
+	return loganne{os.Getenv("LOGANNE_ENDPOINT"), os.Getenv("APP_ORIGIN"), key}, nil
 }
 
 var loganneClient = &http.Client{
@@ -38,13 +49,14 @@ func (l loganne) send(eventType, humanReadable, level, sha string) error {
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", os.Getenv("SYSTEM"))
+	request.Header.Set("Authorization", "Bearer "+l.key)
 	response, err := loganneClient.Do(request)
 	if err != nil {
 		return err
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return fmt.Errorf("Loganne returned status %d", response.StatusCode)
+		return fmt.Errorf("Loganne rejected %s event with status %d", eventType, response.StatusCode)
 	}
 	return nil
 }
