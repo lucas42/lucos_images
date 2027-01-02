@@ -34,7 +34,7 @@ type imageHandler struct {
 	store   store
 	clients map[string]client
 	origin  string
-	events  loganne
+	events  notifier
 	// One upload at a time, which bounds the memory used by request bodies and decoding.
 	uploads sync.Mutex
 }

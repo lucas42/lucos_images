@@ -96,7 +96,7 @@ func healthcheck(port string) int {
 	return 0
 }
 
-func newRouter(s store, clients map[string]client, origin string, events loganne) *http.ServeMux {
+func newRouter(s store, clients map[string]client, origin string, events notifier) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /_info", infoHandler(s))
 	mux.Handle("/images/", &imageHandler{store: s, clients: clients, origin: origin, events: events})
@@ -111,7 +111,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--healthcheck" {
 		os.Exit(healthcheck(port))
 	}
-	events, err := loganneFromEnv()
+	events, err := notifierFromEnv()
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -125,9 +125,6 @@ func main() {
 	images, err := openStore()
 	if err != nil {
 		log.Fatal(err)
-	}
-	if events.endpoint == "" {
-		log.Print("LOGANNE_ENDPOINT isn't set, so no events will be sent")
 	}
 	clients := parseClientKeys(os.Getenv("CLIENT_KEYS"))
 	if len(clients) == 0 {

@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,8 +12,22 @@ import (
 
 const loganneKey = "test-loganne-key"
 
+// testNotifier configures a client as main does, pointing at endpoint.
+func testNotifier(t *testing.T, endpoint string) notifier {
+	t.Helper()
+	t.Setenv("SYSTEM", "lucos_images")
+	t.Setenv("LOGANNE_ENDPOINT", endpoint)
+	t.Setenv("KEY_LUCOS_LOGANNE", loganneKey)
+	t.Setenv("APP_ORIGIN", "https://images.example")
+	events, err := notifierFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
 // fakeLoganne records the events it receives.
-func fakeLoganne(t *testing.T, status int) (loganne, chan map[string]string) {
+func fakeLoganne(t *testing.T, status int) (notifier, chan map[string]string) {
 	received := make(chan map[string]string, 10)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var event map[string]string
@@ -28,7 +41,7 @@ func fakeLoganne(t *testing.T, status int) (loganne, chan map[string]string) {
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(server.Close)
-	return loganne{server.URL, "https://images.example", loganneKey}, received
+	return testNotifier(t, server.URL), received
 }
 
 func assertEvent(t *testing.T, received chan map[string]string, expected map[string]string) {
@@ -54,7 +67,7 @@ func assertNoEvent(t *testing.T, received chan map[string]string) {
 	}
 }
 
-func loganneServer(t *testing.T, events loganne) (store, http.Handler) {
+func loganneServer(t *testing.T, events notifier) (store, http.Handler) {
 	s, _ := testServer(t, clientKeys)
 	return s, newRouter(s, parseClientKeys(clientKeys), "https://images.example", events)
 }
@@ -87,8 +100,8 @@ func TestUploadsWorkWhileLoganneIsDown(t *testing.T) {
 	defer close(release)
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
-	for _, endpoint := range []string{hanging.URL, gone.URL, "not a url", ""} {
-		_, handler := loganneServer(t, loganne{endpoint, "https://images.example", loganneKey})
+	for _, endpoint := range []string{hanging.URL, gone.URL, "not a url"} {
+		_, handler := loganneServer(t, testNotifier(t, endpoint))
 		start := time.Now()
 		assertStatus(t, put(handler, jpegBytes(t, testImage(30, 20, 255))), 201)
 		if taken := time.Since(start); taken > 2*time.Second {
@@ -130,7 +143,7 @@ func TestDeletingAnImage(t *testing.T) {
 	assertEvent(t, received, event("imageDeleted", "Image removed", "routine", idOf(original)))
 }
 
-func TestDeletingWithAnInvalidIDOrNoEndpointDoesNothing(t *testing.T) {
+func TestDeletingWithAnInvalidIDDoesNothing(t *testing.T) {
 	events, received := fakeLoganne(t, 202)
 	open := func() (store, error) {
 		t.Error("the database shouldn't be opened")
@@ -142,23 +155,21 @@ func TestDeletingWithAnInvalidIDOrNoEndpointDoesNothing(t *testing.T) {
 			t.Errorf("expected %q to be refused", args)
 		}
 	}
-	if deleteImage([]string{id}, open, loganne{}) == nil {
-		t.Error("expected a missing endpoint to be refused")
-	}
 	assertNoEvent(t, received)
 }
 
 func TestDeletingWhileLoganneIsDownFails(t *testing.T) {
-	down, _ := fakeLoganne(t, 500)
 	redirecting := httptest.NewServer(http.RedirectHandler("/elsewhere", http.StatusFound))
 	defer redirecting.Close()
 	gone := httptest.NewServer(http.NotFoundHandler())
 	gone.Close()
-	for _, endpoint := range []string{down.endpoint, redirecting.URL, gone.URL} {
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(500) }))
+	defer failing.Close()
+	for _, endpoint := range []string{failing.URL, redirecting.URL, gone.URL} {
 		s, handler := testServer(t, clientKeys)
 		original := jpegBytes(t, testImage(30, 20, 255))
 		put(handler, original)
-		err := deleteImage([]string{idOf(original)}, func() (store, error) { return s, nil }, loganne{endpoint, "", loganneKey})
+		err := deleteImage([]string{idOf(original)}, func() (store, error) { return s, nil }, testNotifier(t, endpoint))
 		if err == nil {
 			t.Errorf("%s: expected an error", endpoint)
 		}
@@ -166,26 +177,12 @@ func TestDeletingWhileLoganneIsDownFails(t *testing.T) {
 	}
 }
 
-func TestTheLoganneKeyIsRequired(t *testing.T) {
-	for _, value := range []string{"", " \n"} {
-		t.Setenv("KEY_LUCOS_LOGANNE", value)
-		if _, err := loganneFromEnv(); err == nil || !strings.Contains(err.Error(), "KEY_LUCOS_LOGANNE") {
-			t.Errorf("%q: expected an error naming the variable, got %v", value, err)
-		}
-	}
-	t.Setenv("KEY_LUCOS_LOGANNE", loganneKey+"\n")
-	if events, err := loganneFromEnv(); err != nil || events.key != loganneKey {
-		t.Errorf("expected the trimmed key, got %q %v", events.key, err)
-	}
-}
-
-func TestARejectedEventIsAnErrorWithoutTheKey(t *testing.T) {
-	for _, status := range []int{401, 403} {
-		events, _ := fakeLoganne(t, status)
-		err := events.send("imageAdded", "Image added", "detail", idOf(nil))
-		expected := fmt.Sprintf("Loganne rejected imageAdded event with status %d", status)
-		if err == nil || err.Error() != expected {
-			t.Errorf("expected %q, got %v", expected, err)
+func TestEveryLoganneVariableIsRequired(t *testing.T) {
+	for _, name := range []string{"SYSTEM", "LOGANNE_ENDPOINT", "KEY_LUCOS_LOGANNE"} {
+		testNotifier(t, "http://127.0.0.1:1")
+		t.Setenv(name, "")
+		if _, err := notifierFromEnv(); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("expected an error naming %s, got %v", name, err)
 		}
 	}
 }
