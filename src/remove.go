@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+
+	loganne "github.com/lucas42/lucos_loganne_goclient"
 )
 
 var imageID = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -36,12 +38,9 @@ func (s store) remove(sha string) error {
 
 // deleteImage is the --delete command. It sends the event even if the image has already gone,
 // so that running it again recovers from Loganne being unreachable.
-func deleteImage(args []string, open func() (store, error), events loganne) error {
+func deleteImage(args []string, open func() (store, error), events notifier) error {
 	if len(args) != 1 || !imageID.MatchString(args[0]) {
 		return errors.New("usage: --delete <sha256>, with 64 lowercase hexadecimal characters")
-	}
-	if events.endpoint == "" {
-		return errors.New("LOGANNE_ENDPOINT isn't set, so nothing has been removed")
 	}
 	images, err := open()
 	if err != nil {
@@ -50,7 +49,7 @@ func deleteImage(args []string, open func() (store, error), events loganne) erro
 	if err := images.remove(args[0]); err != nil {
 		return fmt.Errorf("could not remove the image, so run this again: %w", err)
 	}
-	if err := events.send("imageDeleted", "Image removed", "routine", args[0]); err != nil {
+	if err := events.send("imageDeleted", "Image removed", loganne.Routine, args[0]); err != nil {
 		return fmt.Errorf("the image is removed, but Loganne wasn't told, so run this again: %w", err)
 	}
 	return nil

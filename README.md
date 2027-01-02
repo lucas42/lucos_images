@@ -59,7 +59,7 @@ On avalon, run:
 docker exec lucos_images /lucos_images --delete <sha256>
 ```
 
-This deletes the image's database rows and files, then tells Loganne. It's safe to run again, and sends the event again even if the image has already gone, so repeat it if it fails. It refuses to run if `LOGANNE_ENDPOINT` isn't set.
+This deletes the image's database rows and files, then tells Loganne. It's safe to run again, and sends the event again even if the image has already gone, so repeat it if it fails.
 
 Then:
 
@@ -69,7 +69,7 @@ Then:
 
 ## Events
 
-These are sent to Loganne at `LOGANNE_ENDPOINT`, with `KEY_LUCOS_LOGANNE` as a bearer token, each with the image's `imageUrl`:
+These are sent to Loganne with [lucos_loganne_goclient](https://github.com/lucas42/lucos_loganne_goclient), each with the image's `imageUrl`. lucos_images won't start unless `SYSTEM`, `LOGANNE_ENDPOINT` and `KEY_LUCOS_LOGANNE` are set.
 
 | Type | When | `level` |
 |---|---|---|

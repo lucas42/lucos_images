@@ -3,6 +3,7 @@ module lucos_images
 go 1.26.0
 
 require (
+	github.com/lucas42/lucos_loganne_goclient v1.0.0
 	golang.org/x/image v0.49.0
 	modernc.org/sqlite v1.64.0
 )
