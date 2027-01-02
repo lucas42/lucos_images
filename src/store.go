@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -118,6 +119,14 @@ func (s store) problems(ctx context.Context) (noProvenance int, missingFiles int
 	// Monitoring gives /_info one second in total.
 	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
+	start := time.Now()
+	var fileTime time.Duration
+	defer func() {
+		if err != nil {
+			total := time.Since(start)
+			err = fmt.Errorf("after %v (database %v, files %v): %w", total, total-fileTime, fileTime, err)
+		}
+	}()
 	rows, err := s.db.QueryContext(ctx, "SELECT sha256, EXISTS (SELECT 1 FROM provenance p WHERE p.sha256 = i.sha256) FROM image i")
 	if err != nil {
 		return
@@ -133,12 +142,14 @@ func (s store) problems(ctx context.Context) (noProvenance int, missingFiles int
 			noProvenance++
 			log.Printf("image %s has no provenance", sha)
 		}
+		filesStart := time.Now()
 		for _, path := range []string{s.originalPath(sha), s.webPath(sha)} {
 			if !exists(path) {
 				missingFiles++
 				log.Printf("missing file %s", path)
 			}
 		}
+		fileTime += time.Since(filesStart)
 	}
 	err = rows.Err()
 	return

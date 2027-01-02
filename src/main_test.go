@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -333,6 +334,9 @@ func TestInfoReportsProblemsAsCounts(t *testing.T) {
 		if !check.OK {
 			t.Errorf("expected %s to pass", name)
 		}
+		if check.FailThreshold != 2 {
+			t.Errorf("expected %s to have a failThreshold of 2", name)
+		}
 	}
 	s.db.Exec("DELETE FROM provenance")
 	os.Remove(s.originalPath(idOf(original)))
@@ -343,9 +347,17 @@ func TestInfoReportsProblemsAsCounts(t *testing.T) {
 	if strings.Contains(body, idOf(original)) || strings.Contains(body, s.files) {
 		t.Errorf("/_info must only give counts: %s", body)
 	}
+	expired, cancel := context.WithTimeout(context.Background(), 0)
+	defer cancel()
+	if _, _, err := s.problems(expired); !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "(database ") {
+		t.Errorf("expected a timeout saying where the time went, got %v", err)
+	}
 	s.db.Close()
-	if checks, _ := info(); checks["database"].OK || checks["files"].OK {
-		t.Error("expected checks to fail once the database is closed")
+	checks, _ = info()
+	for name, check := range checks {
+		if check.OK || check.FailThreshold != 2 {
+			t.Errorf("expected %s to fail, with a failThreshold of 2, once the database is closed", name)
+		}
 	}
 }
 

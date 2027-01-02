@@ -19,9 +19,10 @@ const (
 )
 
 type check struct {
-	OK         bool   `json:"ok"`
-	TechDetail string `json:"techDetail"`
-	Debug      string `json:"debug,omitempty"`
+	OK            bool   `json:"ok"`
+	TechDetail    string `json:"techDetail"`
+	Debug         string `json:"debug,omitempty"`
+	FailThreshold int    `json:"failThreshold,omitempty"`
 }
 
 func openDatabase(path string) (*sql.DB, error) {
@@ -55,17 +56,18 @@ func infoHandler(s store) http.HandlerFunc {
 		if err != nil {
 			log.Printf("database read failed: %v", err)
 		}
+		// One slow read shouldn't alert, so each check has to fail twice in a row.
 		countCheck := func(count int, techDetail string) check {
 			if err != nil {
-				return check{OK: false, TechDetail: techDetail, Debug: "could not be checked"}
+				return check{OK: false, TechDetail: techDetail, Debug: "could not be checked", FailThreshold: 2}
 			}
-			return check{OK: count == 0, TechDetail: techDetail, Debug: fmt.Sprintf("%d found", count)}
+			return check{OK: count == 0, TechDetail: techDetail, Debug: fmt.Sprintf("%d found", count), FailThreshold: 2}
 		}
 		info := map[string]any{
 			"system": os.Getenv("SYSTEM"),
 			"title":  "Images",
 			"checks": map[string]check{
-				"database":   {OK: err == nil, TechDetail: "Whether the SQLite database can be read"},
+				"database":   {OK: err == nil, TechDetail: "Whether the SQLite database can be read", FailThreshold: 2},
 				"provenance": countCheck(noProvenance, "Images with no provenance record"),
 				"files":      countCheck(missingFiles, "Original or web version files which are missing"),
 			},
